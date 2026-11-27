@@ -1,6 +1,6 @@
 (function(){'use strict';
 if(!window.__J3_GATE_PASS)return;
-var SEED=window.KPI_SEED, KEY='kpi2026:v1', LOGMAX=300, APP_VERSION='6'; // app.config.json version과 같이 올릴 것
+var SEED=window.KPI_SEED, KEY='kpi2026:v1', LOGMAX=300, APP_VERSION='7'; // app.config.json version과 같이 올릴 것
 var META={
  i01:{f:'산식 문구는 파일에 없음(확인 못 함). 시트 구성: 공사 실적 + SR 실적 합산(통합 효과), 좌석당 이동거리 보정 계산 포함.',n:'SR 통합 시나리오 5종(원안·2년평균·3년평균·결측보정·3년결측)'},
  i02:{f:'산식 문구는 파일에 없음(확인 못 함). 2020~21년(코로나) 결측·평균 처리 방식별 시나리오 5종.',n:'2020~22년 평균·결측 보정은 파일의 연도 라벨 그대로 표시'},
@@ -17,13 +17,21 @@ var PRESET_LATEST={i01:'srm',i02:'ox',i03:'int',i04:'jg',i05:'sr',i06:'sr',i07:'
 var NOFORM={i01:1,i02:1,i05:1,i06:1,i07:1,i08:1}; // 원본 파일에 산식 문구가 없는 지표 → 실적 직접 입력 + 공통 목표부여(편차) 산출
 var GROUPS=[ // 평가범주 표시 순서
  {t:'편리한 철도',h:'고속철도 수송서비스 증대',ids:['i01']},{t:null,h:'일반철도 수송서비스 증대',ids:['i02','i03']},
- {t:null,h:'광역철도 수송서비스 증대',ids:['i04']},{t:null,h:'철도이용 편의제고',ids:['i05','i06','i07','i08']},
- {t:'종합물류 철도',h:'물류사업 경쟁력 제고',ids:['i10','i11','i12']}];
-var SHORT={i01:'고속철도 연인거리',i02:'일반철도 연인거리',i03:'일반철도 운행속도',i04:'광역철도 운행㎞',i05:'스마트 발권',i06:'철도연계서비스',i07:'이용 접근성',i08:'대국민 교통비',i10:'톤㎞/화차수',i11:'종합물류 매출',i12:'생활물류 매출'};
+ {t:null,h:'광역철도 수송서비스 증대',ids:['i04']},{t:null,h:'철도이용 편의제고',ids:['i05','i06','i07','i08']},{t:null,h:'글로벌 정시율 관리',ids:['m1','m2']},
+ {t:'종합물류 철도',h:'물류사업 경쟁력 제고',ids:['i10','i11','i12']},{t:'지속성장 철도',h:'철도교통카드사업',ids:['m3']}];
+var SHORT={i01:'고속철도 연인거리',i02:'일반철도 연인거리',i03:'일반철도 운행속도',i04:'광역철도 운행㎞',i05:'스마트 발권',i06:'철도연계서비스',i07:'이용 접근성',i08:'대국민 교통비',i10:'톤㎞/화차수',i11:'종합물류 매출',i12:'생활물류 매출',m1:'글로벌 정시율 순위',m2:'한국철도 정시율',m3:'교통카드 성장률'};
 var $=function(s,r){return (r||document).querySelector(s)}, $$=function(s,r){return [].slice.call((r||document).querySelectorAll(s))};
 var IND={},FLOOR=20; // 평점 하한 20 고정(목표부여(편차): MAX(20,MIN(100,…)))
 SEED.indicators.forEach(function(i){IND[i.id]=i});
 var ST,tab='home',drillId=null,YEARS=[2026,2027];
+/* 평점 직접 입력 지표(2026 템플릿 없음 → 통합관리(260710) ① 시트와 같이 평점을 직접 입력). 기본값 없음 */
+var MAN=[{id:'m1',name:'글로벌 정시율 순위',cat:'편리한 철도 · 글로벌 정시율 관리',w:2.1},
+ {id:'m2',name:'한국철도 정시율',cat:'편리한 철도 · 글로벌 정시율 관리',w:0.9},
+ {id:'m3',name:'철도교통카드사업 성장률',cat:'지속성장 철도 · 철도교통카드사업',w:0.2}],MIND={};
+MAN.forEach(function(m){MIND[m.id]=m});
+var MANSRC={m1:'계량지표 통합관리_만점분석포함(260710) ①·③ 시트: 글로벌 정시율 관리(순위 2.1 + 한국철도 정시율 0.9), 평점 수동 입력',m2:'계량지표 통합관리_만점분석포함(260710) ①·③ 시트: 글로벌 정시율 관리(순위 2.1 + 한국철도 정시율 0.9), 평점 수동 입력',m3:'계량지표 실제 전망 수준(260811): 가중치 0.2, 득점만 있음'};
+function isMan(id){return !!MIND[id]}
+function manState(st){if(!st.man)st.man={};MAN.forEach(function(m){var x=st.man[m.id];if(!x||typeof x!=='object')st.man[m.id]={p26:null,p27:null}})}
 
 /* ---------- 저장소(localStorage, 시트 연동 대비 구조) ---------- */
 function scenOf(i,sid){return i.scen.filter(function(s){return s.id===sid})[0]||i.scen[0]}
@@ -31,8 +39,8 @@ function initY27(i,o){o.y27Auto=(o.y27==null);if(!o.y27Auto){var a=calcY(i,2026,
 function fromScen(i,sid){var s=scenOf(i,sid),o={scen:s.id,hist:s.hist.slice(),y26:s.y26,y27:(i.y27==null?null:i.y27),sigma:s.sigmaApplied,sigma27:'5yr',weight:i.weight,edited:false};initY27(i,o);return o}
 function freshState(preset){preset=preset||'latest';var st={v:1,year:2026,ind:{},log:[],updatedAt:null,preset:preset};
  SEED.indicators.forEach(function(i){st.ind[i.id]=fromScen(i,preset==='mg'?'mg':PRESET_LATEST[i.id])});
- return st}
-function load(){try{var r=localStorage.getItem(KEY);if(r){var s=JSON.parse(r);if(s&&s.v===1){s.year=s.year===2027?2027:2026;SEED.indicators.forEach(function(i){var x=s.ind[i.id];if(!x){s.ind[i.id]=fromScen(i,PRESET_LATEST[i.id]);return}if(x.y27===undefined)x.y27=(i.y27==null?null:i.y27);if(!x.sigma27)x.sigma27='5yr';if(x.y27Auto===undefined)initY27(i,x)});return s}}}catch(e){}return freshState('latest')}
+ manState(st);return st}
+function load(){try{var r=localStorage.getItem(KEY);if(r){var s=JSON.parse(r);if(s&&s.v===1){s.year=s.year===2027?2027:2026;SEED.indicators.forEach(function(i){var x=s.ind[i.id];if(!x){s.ind[i.id]=fromScen(i,PRESET_LATEST[i.id]);return}if(x.y27===undefined)x.y27=(i.y27==null?null:i.y27);if(!x.sigma27)x.sigma27='5yr';if(x.y27Auto===undefined)initY27(i,x)});manState(s);return s}}}catch(e){}return freshState('latest')}
 function save(){ST.updatedAt=new Date().toISOString();try{localStorage.setItem(KEY,JSON.stringify(ST))}catch(e){toast('저장 실패: 브라우저 저장공간 확인')}}
 function logc(id,field,o,n){ST.log.push({t:new Date().toISOString(),id:id,f:field,o:o,n:n});if(ST.log.length>LOGMAX)ST.log.splice(0,ST.log.length-LOGMAX)}
 
@@ -60,7 +68,10 @@ function calcY(i,yr,so){var s=so||ST.ind[i.id],h,act,mode;
  if(yr===2026){var b27=Math.max((h[3]+h[4]+act)/3,act)+2*pstd([h[1],h[2],h[3],h[4],act]);r.need27=b27;r.g27=b27/act-1}
  return r}
 function calc(i){return calcY(i,2026)}
-function totals(yr){var t={ds:0,w:0,n:0};SEED.indicators.forEach(function(i){var c=calcY(i,yr);if(c.ok){t.ds+=c.ds;t.w+=c.w;t.n++}});return t}
+function calcMan(m,yr){var x=ST.man[m.id],p=yr===2027?x.p27:x.p26,r={ok:num(p),w:m.w,yr:yr,man:true,act:p};if(r.ok){r.pj=p;r.ds=p/100*m.w}return r}
+function calcAny(id,yr){return isMan(id)?calcMan(MIND[id],yr):calcY(IND[id],yr)}
+function parseP(str){var t=String(str).replace(/[,\s]/g,'');if(t==='')return {empty:true};if(!/^\d*\.?\d+$/.test(t))return null;var x=parseFloat(t);return x>=0&&x<=100?{v:x}:null}
+function totals(yr){var t={ds:0,w:0,n:0};SEED.indicators.forEach(function(i){var c=calcY(i,yr);if(c.ok){t.ds+=c.ds;t.w+=c.w;t.n++}});MAN.forEach(function(m){var c=calcMan(m,yr);if(c.ok){t.ds+=c.ds;t.w+=c.w;t.n++}});return t}
 /* ---------- 표시 ---------- */
 function nf(x,d){if(x==null||!isFinite(x))return '-';return Number(x).toLocaleString('ko-KR',{minimumFractionDigits:d||0,maximumFractionDigits:d||0})}
 function big(v,unit,scale){if(v==null||!isFinite(v))return '-';
@@ -75,26 +86,26 @@ function presetState(){var ms=true,ls=true;SEED.indicators.forEach(function(i){v
 function fmtT(iso){if(!iso)return '저장 이력 없음';var d=new Date(iso);return d.getFullYear()+'.'+(d.getMonth()+1)+'.'+d.getDate()+' '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2)}
 
 /* ---------- 총괄 ---------- */
-function renderHome(){var yr=ST.year,t=totals(yr),ta=totals(2026),tb=totals(2027),pst=presetState(),rate=t.w?t.ds/t.w*100:0,h='',n=SEED.indicators.length,npv=SEED.indicators.filter(function(i){return ST.ind[i.id].y27Auto}).length;
+function renderHome(){var yr=ST.year,t=totals(yr),ta=totals(2026),tb=totals(2027),pst=presetState(),rate=t.w?t.ds/t.w*100:0,h='',n=SEED.indicators.length+MAN.length,npv=SEED.indicators.filter(function(i){return ST.ind[i.id].y27Auto}).length;
  h+='<div class="card hero"><div class="yr"><button data-year="2026" class="'+(yr===2026?'on':'')+'">2026년</button><button data-year="2027" class="'+(yr===2027?'on':'')+'">2027년</button></div>'
  +'<div class="lab">'+yr+'년 예상 득점 (입력값 기준 실시간 산출)</div><div class="row"><div class="big">'+nf(t.ds,2)+'<small>/ '+nf(t.w,1)+'점</small></div><div class="pc">'+nf(rate,1)+'%<small>가중치 대비</small></div></div>'
  +'<div class="hbar"><i style="width:'+Math.min(100,rate)+'%"></i></div>'
  +'<div class="two"><span>2026 <b>'+nf(ta.ds,2)+'</b> / '+nf(ta.w,1)+' ('+ta.n+'/'+n+')</span><span>2027 <b>'+nf(tb.ds,2)+'</b> / '+nf(tb.w,1)+' ('+tb.n+'/'+n+')</span></div>'
  +'<div class="seg"><button data-preset="mg" class="'+(pst==='mg'?'on':'')+'">통합관리 260710</button><button data-preset="latest" class="'+(pst==='latest'?'on':'')+'">최신 파일 전망</button><button class="'+(pst==='mix'?'on':'')+'" disabled style="opacity:'+(pst==='mix'?1:.45)+'">직접 수정·혼합</button></div>'
- +'<div class="hint">득점 = Σ 평점 ÷ 100 × 가중치 · 괄호는 산출된 지표 수 · '+(tb.n<n?'2027은 실적이 입력된 지표만 합산(분모도 그만큼)':'11개 지표 합계')+(npv?' · 2027 임시 설정값 '+npv+'개 포함':'')+'</div></div>';
+ +'<div class="hint">득점 = Σ 평점 ÷ 100 × 가중치 · 괄호는 산출된 지표 수 · '+(tb.n<n?'2027은 실적이 입력된 지표만 합산(분모도 그만큼)':n+'개 지표 합계')+(npv?' · 2027 임시 설정값 '+npv+'개 포함':'')+'</div></div>';
  h+=window.KPIMascot.render(t,yr);
  h+=glance(yr);
  h+='<div class="legend"><span><i class="st-g"></i>90↑ 만점권</span><span><i class="st-b"></i>70~90 양호</span><span><i class="st-a"></i>50~70 보강</span><span><i class="st-r"></i>50↓ 취약</span></div>';
- GROUPS.forEach(function(g){var ds=0,w=0;g.ids.forEach(function(id){var c2=calcY(IND[id],yr);if(c2.ok){ds+=c2.ds;w+=c2.w}});
+ GROUPS.forEach(function(g){var ds=0,w=0;g.ids.forEach(function(id){var c2=calcAny(id,yr);if(c2.ok){ds+=c2.ds;w+=c2.w}});
   if(g.t)h+='<div class="cat">'+g.t+'</div>';
   h+='<div class="sec"><b>'+g.h+'</b><span>'+yr+' '+nf(ds,2)+' / '+nf(w,1)+'점</span></div>';
-  g.ids.forEach(function(id){h+=indCard(IND[id],yr)})});
+  g.ids.forEach(function(id){h+=isMan(id)?manCard(MIND[id],yr):indCard(IND[id],yr)})});
  h+='<p class="hint" style="margin:10px 2px">달성률 = 해당 연도 실적 ÷ 최고목표(평점 100 기준). 막대는 득점률(평점). 2027 목표는 2026 입력값을 직전 연도로 넣어 5개년 창을 한 해 밀어 계산합니다(저장·자료 탭의 설명 참고). 카드를 누르면 입력·산출 상세가 열립니다.</p>';
  $('#view').innerHTML=h}
 function glance(yr){var h='<div class="card gl"><div class="gh"><b>한눈에 보기</b><span>막대 = '+yr+'년 득점률</span></div><div class="gr gh2"><span class="n">지표</span><span class="b"></span><span class="s'+(yr===2026?' sel':'')+'">2026 득점</span><span class="s'+(yr===2027?' sel':'')+'">2027 득점</span></div>';
- GROUPS.forEach(function(g){g.ids.forEach(function(id){var i=IND[id],a=calcY(i,2026),b=calcY(i,2027),c=yr===2027?b:a;
+ GROUPS.forEach(function(g){g.ids.forEach(function(id){var a=calcAny(id,2026),b=calcAny(id,2027),c=yr===2027?b:a,pv=!isMan(id)&&ST.ind[id].y27Auto;
   var cell=function(x,sel,pv){return '<span class="s'+(sel?' sel':'')+'">'+(x.ok?'<b>'+nf(x.ds,2)+'</b>/'+nf(x.w,1)+(pv?'<sup class="pvs">*</sup>':''):'<em>미입력</em>')+'</span>'};
-  h+='<button class="gr" data-open="'+id+'"><span class="n">'+esc(SHORT[id])+'</span><span class="b">'+(c.ok?'<i class="'+stCls(c.pj)+'" style="width:'+c.pj+'%"></i>':'')+'</span>'+cell(a,yr===2026,false)+cell(b,yr===2027,ST.ind[id].y27Auto)+'</button>'})});
+  h+='<button class="gr" data-open="'+id+'"><span class="n">'+esc(SHORT[id])+'</span><span class="b">'+(c.ok?'<i class="'+stCls(c.pj)+'" style="width:'+c.pj+'%"></i>':'')+'</span>'+cell(a,yr===2026,false)+cell(b,yr===2027,pv)+'</button>'})});
  return h+'<div class="gf"><span>득점률 = 평점 · 색 구간은 화면 구분용 · * = 2027 임시 설정값(수정 가능) · 미입력은 합계에서 제외</span></div></div>'}
 function indCard(i,yr){var s=ST.ind[i.id],c=calcY(i,yr),o=calcY(i,yr===2026?2027:2026),sc=scenOf(i,s.scen),act=yr===2027?s.y27:s.y26;
  if(!c.ok)return '<button class="card k" data-open="'+i.id+'"><div class="nm"><em>'+i.id.slice(1)+'</em>'+esc(i.name)+'</div><div class="hint" style="margin-top:6px">'+(yr===2027&&s.y27==null?'2027 실적이 아직 없습니다. 눌러서 입력하면 2027 득점이 계산됩니다.':'입력값이 비어 있어 산출 불가')+'</div></button>';
@@ -105,6 +116,11 @@ function indCard(i,yr){var s=ST.ind[i.id],c=calcY(i,yr),o=calcY(i,yr===2026?2027
  +'<div class="r3"><span class="tag">평점 '+nf(c.pj,1)+'</span><span class="tag">최고목표 '+big(c.hi,i.unit,i.scale)+'</span>'+(yo?'<span class="tag">'+yo+'</span>':'')
  +(yr===2027&&s.y27Auto?'<span class="tag prov">2027 임시 설정값</span>':'')+'<span class="tag">'+(yr===2026?2027:2026)+' 득점 '+(o.ok?nf(o.ds,2)+(yr===2026&&s.y27Auto?' (임시)':''):'미입력')+'</span>'
  +(s.edited?'<span class="tag ed">직접 수정</span>':'<span class="tag">'+esc(sc.label)+'</span>')+(sc.flag?'<span class="tag warn">확인 필요</span>':'')+(c.screen&&(yr===2026?s.sigma:s.sigma27)==='5yr'?'<span class="tag warn">극단치 ○</span>':'')+'</div></button>'}
+function manCard(m,yr){var c=calcMan(m,yr),o=calcMan(m,yr===2026?2027:2026),oy=yr===2026?2027:2026;
+ if(!c.ok)return '<button class="card k" data-open="'+m.id+'"><div class="nm">'+esc(m.name)+'</div><div class="hint" style="margin-top:6px">'+yr+' 평점이 아직 없습니다. 눌러서 평점(0~100)을 입력하면 합계에 반영됩니다. 가중치 '+nf(m.w,1)+'</div><div class="r3"><span class="tag">평점 직접 입력</span><span class="tag warn">2026 템플릿 없음</span></div></button>';
+ return '<button class="card k" data-open="'+m.id+'"><div class="r1"><div class="nm">'+esc(m.name)+'</div><div class="sc"><b>'+nf(c.ds,2)+'</b> / '+nf(c.w,1)+'<br><span class="chip '+stCls(c.pj)+'">'+stTxt(c.pj)+'</span></div></div>'
+ +'<div class="bar"><i class="'+stCls(c.pj)+'" style="width:'+c.pj+'%"></i></div>'
+ +'<div class="r3"><span class="tag">평점 '+nf(c.pj,1)+'</span><span class="tag">'+oy+' 득점 '+(o.ok?nf(o.ds,2):'미입력')+'</span><span class="tag">평점 직접 입력</span><span class="tag warn">2026 템플릿 없음</span></div></button>'}
 /* ---------- 2026 입력(일괄) ---------- */
 function renderInput(){var h='<div class="card"><div class="lbl">2026·2027 실적(전망) 일괄 입력 — 값을 바꾸면 총괄에 바로 반영되고 이 기기에 저장됩니다. 점수는 입력과 동시에 다시 계산됩니다.</div>';
  SEED.indicators.forEach(function(i){var s=ST.ind[i.id],a=calcY(i,2026),b=calcY(i,2027);
@@ -112,12 +128,17 @@ function renderInput(){var h='<div class="card"><div class="lbl">2026·2027 실�
   +'<label>2026<input type="text" inputmode="decimal" data-q="'+i.id+'" data-yr="2026" class="'+(s.edited?'edited':'')+'" value="'+inVal(i,s.y26)+'"><span id="qs-'+i.id+'-2026">'+(a.ok?nf(a.ds,3):'-')+'</span></label>'
   +'<label>2027'+(s.y27Auto?' <i class="pvb">임시 설정값</i>':'')+'<input type="text" inputmode="decimal" data-q="'+i.id+'" data-yr="2027" class="'+(s.y27Auto?'prov':'')+'" placeholder="미입력" value="'+inVal(i,s.y27)+'"><span id="qs-'+i.id+'-2027">'+(b.ok?nf(b.ds,3):'-')+'</span></label></div></div>'});
  h+='</div><p class="hint" style="margin:6px 2px">입력칸 아래 숫자는 예상 득점. % 지표는 퍼센트 단위로 입력. 2027 칸이 비어 있으면(원본에 2027 값이 없는 지표) 2027 득점은 계산하지 않고 합계에서도 뺍니다. 2027 목표는 2026 입력값을 직전 연도로 넣어 계산하므로 2026 값을 바꾸면 2027 득점도 함께 바뀝니다. 산출은 모두 공통 목표부여(편차) 방식입니다.</p>';
+ MAN.forEach(function(m){var x=ST.man[m.id],a=calcMan(m,2026),b=calcMan(m,2027);
+  h+='<div class="q2"><div class="n">'+esc(m.name)+'<small>가중치 '+nf(m.w,1)+' · 평점(0~100) 직접 입력</small></div><div class="qrow3">'
+  +'<label>2026<input type="text" inputmode="decimal" data-mq="'+m.id+'" data-yr="2026" placeholder="미입력" value="'+(x.p26==null?'':x.p26)+'"><span id="ms-'+m.id+'-2026">'+(a.ok?nf(a.ds,3):'-')+'</span></label>'
+  +'<label>2027<input type="text" inputmode="decimal" data-mq="'+m.id+'" data-yr="2027" placeholder="미입력" value="'+(x.p27==null?'':x.p27)+'"><span id="ms-'+m.id+'-2027">'+(b.ok?nf(b.ds,3):'-')+'</span></label></div></div>'});
+ h+='<p class="hint" style="margin:6px 2px">글로벌 정시율 2개·철도교통카드사업 성장률은 2026 템플릿이 없어 실적 대신 <b>평점</b>을 넣습니다(통합관리 260710과 같은 방식). 비워 두면 합계에서 뺍니다.</p>';
  $('#view').innerHTML=h}
 function inVal(i,v){if(v==null)return '';var x=i.scale===100?v*100:v;return i.scale===100?String(Math.round(x*1e6)/1e6):nf(x,Math.abs(x)<1000&&x%1?2:0).replace(/,/g,',')}
 function parseIn(i,str){var t=String(str).replace(/[,\s]/g,'');if(t===''||!/^-?\d*\.?\d+$/.test(t))return null;var x=parseFloat(t);return i.scale===100?x/100:x}
 
 /* ---------- 지표 상세(편집) ---------- */
-function openDrill(id){drillId=id;var d=$('#drill');d.innerHTML=indDrill(IND[id]);d.classList.add('open');d.setAttribute('aria-hidden','false');$('.sh-b',d).scrollTop=0;refreshDrill()}
+function openDrill(id){drillId=id;var d=$('#drill');d.innerHTML=isMan(id)?manDrill(MIND[id]):indDrill(IND[id]);d.classList.add('open');d.setAttribute('aria-hidden','false');$('.sh-b',d).scrollTop=0;refreshDrill()}
 function closeDrill(){var d=$('#drill');d.classList.remove('open');d.setAttribute('aria-hidden','true');drillId=null;render()}
 function indDrill(i){var s=ST.ind[i.id],h='<div class="sh-h"><button data-close>‹ 총괄</button><b>'+esc(i.name)+'</b></div><div class="sh-b">';
  h+='<div class="card"><div class="two2"><div><div class="lbl" style="margin:0">2026 예상 득점 <span id="d-pj">-</span></div><div class="big3" id="d-ds">-</div><div class="bar" style="height:10px"><i id="d-bar"></i></div><div class="hint" id="d-sub" style="margin-top:5px"></div></div><div><div class="lbl" style="margin:0">2027 예상 득점 <span id="d-pj7">-</span></div><div class="big3" id="d-ds7">-</div><div class="bar" style="height:10px"><i id="d-bar7"></i></div><div class="hint" id="d-sub7" style="margin-top:5px"></div></div></div><div class="hint" style="margin-top:6px">입력값을 바꾸면 두 해의 평점·득점이 바로 다시 계산됩니다.</div></div>';
@@ -136,10 +157,20 @@ function indDrill(i){var s=ST.ind[i.id],h='<div class="sh-h"><button data-close>
  h+='<div class="card" id="d-ref"></div>';
  h+='<div class="card"><div class="lbl" style="font-weight:700;color:var(--navy);font-size:13px">산식·근거</div><p style="margin:6px 0;font-size:12.5px">'+esc(META[i.id].f)+'</p>'+(META[i.id].n?'<p class="hint">'+esc(META[i.id].n)+'</p>':'')+'<p class="hint">평점 = 20 + 80 × (실적 − 최저목표) ÷ (최고목표 − 최저목표) [하한 20·상한 100] · 득점 = 평점 ÷ 100 × 가중치<br>기준치 = Max(직전3개년 평균, 직전년도) · σ = 직전5개년 모표준편차 · 최고/최저목표 = 기준치 ± 2σ</p><p class="hint"><b>2027 기준</b>: 평가연도가 한 해 넘어가면 직전 5개년 창을 한 칸 밀어 \'22~\'26(2026은 위 입력값)으로 같은 산식을 적용합니다. 04·10·11·12번 원본 2027 시트가 이 방식입니다. 그 외 지표의 2027 값·편람상 2027 규정은 파일에 없어 확인 못 함 — 같은 방식을 적용한 가정입니다.</p><p class="hint" id="d-src"></p></div>';
  h+='<div class="btns"><button class="btn" data-reset>이 시나리오 값으로 되돌리기</button></div></div>';return h}
+function manDrill(m){var x=ST.man[m.id],h='<div class="sh-h"><button data-close>‹ 총괄</button><b>'+esc(m.name)+'</b></div><div class="sh-b">';
+ h+='<div class="card"><div class="two2"><div><div class="lbl" style="margin:0">2026 예상 득점 <span id="d-pj">-</span></div><div class="big3" id="d-ds">-</div><div class="bar" style="height:10px"><i id="d-bar"></i></div><div class="hint" id="d-sub" style="margin-top:5px"></div></div><div><div class="lbl" style="margin:0">2027 예상 득점 <span id="d-pj7">-</span></div><div class="big3" id="d-ds7">-</div><div class="bar" style="height:10px"><i id="d-bar7"></i></div><div class="hint" id="d-sub7" style="margin-top:5px"></div></div></div></div>';
+ h+='<div class="note" style="background:#eaf2ff;border-color:#bcd3f7;color:#1c4a8f"><b>평점 직접 입력 지표</b> — 2026년 템플릿이 없어 실적으로 평점을 계산하지 않습니다. 확정되거나 전망한 <b>평점(0~100)</b>을 넣으면 득점 = 평점 ÷ 100 × 가중치로 합계에 반영됩니다. 템플릿을 확보하면 산식 방식으로 바꿉니다.</div>';
+ h+='<div class="card"><div class="lbl" style="font-weight:700;color:var(--navy);font-size:13px">입력</div><div class="grid2" style="margin-top:6px"><div class="y" style="color:var(--blue);font-weight:700">2026 평점</div><div><input type="text" inputmode="decimal" data-mp="2026" placeholder="미입력" value="'+(x.p26==null?'':x.p26)+'"><div class="help" id="d-mh26"></div></div>'
+ +'<div class="y" style="color:var(--blue);font-weight:700">2027 평점</div><div><input type="text" inputmode="decimal" data-mp="2027" placeholder="미입력" value="'+(x.p27==null?'':x.p27)+'"><div class="help" id="d-mh27"></div></div>'
+ +'<div class="y">가중치</div><div><b>'+nf(m.w,1)+'</b></div></div></div>';
+ h+='<div class="card"><div class="lbl" style="font-weight:700;color:var(--navy);font-size:13px">근거</div><p class="hint">평가범주: '+esc(m.cat)+'</p><p class="hint">'+esc(MANSRC[m.id])+'</p><p class="hint">2026년 템플릿: 폴더에 없음 [확인필요]</p></div></div>';return h}
+function refreshManDrill(){var m=MIND[drillId],d=$('#drill'),x=ST.man[m.id];[2026,2027].forEach(function(yr){var c=calcMan(m,yr),sfx=yr===2027?'7':'';
+  $('#d-ds'+sfx,d).innerHTML=c.ok?nf(c.ds,3)+'<small> / '+nf(c.w,1)+'</small>':'-';$('#d-pj'+sfx,d).textContent=c.ok?'· 평점 '+nf(c.pj,1):'';
+  var b=$('#d-bar'+sfx,d);b.className=c.ok?stCls(c.pj):'';b.style.width=c.ok?c.pj+'%':'0';$('#d-sub'+sfx,d).textContent=c.ok?stTxt(c.pj):yr+' 평점을 입력하세요'})}
 function setSum(d,sfx,c,s,yr){var ok=c.ok;$('#d-ds'+sfx,d).innerHTML=ok?nf(c.ds,3)+'<small> / '+nf(c.w,1)+'</small>':'-';$('#d-pj'+sfx,d).textContent=ok?'· 평점 '+nf(c.pj,1):'';
  var b=$('#d-bar'+sfx,d);b.className=ok?stCls(c.pj):'';b.style.width=ok?c.pj+'%':'0';
  $('#d-sub'+sfx,d).textContent=ok?'달성률 '+nf(c.rate,1)+'% · '+stTxt(c.pj)+(yr===2027&&s.y27Auto?' · 임시 설정값':''):(yr===2027&&s.y27==null?'2027 실적을 입력하세요':'입력값을 확인하세요')}
-function refreshDrill(){var id=drillId;if(!id)return;var i=IND[id],s=ST.ind[id],c=calcY(i,2026),c7=calcY(i,2027),sc=scenOf(i,s.scen),d=$('#drill');
+function refreshDrill(){var id=drillId;if(!id)return;if(isMan(id)){refreshManDrill();return}var i=IND[id],s=ST.ind[id],c=calcY(i,2026),c7=calcY(i,2027),sc=scenOf(i,s.scen),d=$('#drill');
  setSum(d,'',c,s,2026);setSum(d,'7',c7,s,2027);
  var sh='';i.scen.forEach(function(x){var tmp=JSON.parse(JSON.stringify(ST.ind[id]));tmp.scen=x.id;tmp.hist=x.hist.slice();tmp.y26=x.y26;tmp.sigma=x.sigmaApplied;tmp.weight=i.weight;var keep=ST.ind[id];ST.ind[id]=tmp;var cc=calcY(i,2026),c2=calcY(i,2027);ST.ind[id]=keep;
   sh+='<label class="sc-row'+(x.id===s.scen?' on':'')+'"><input type="radio" name="sc" data-sc="'+x.id+'" '+(x.id===s.scen?'checked':'')+'><span class="l">'+esc(x.label)+(x.flag?' ⚠':'')+'<br><span class="hint">2026 '+big(x.y26,i.unit,i.scale)+'</span></span><span class="v">'+(cc.ok?'26 '+nf(cc.ds,3)+'점':'-')+'<br><span class="hint">'+(c2.ok?'27 '+nf(c2.ds,3)+'점':'27 미입력')+'</span></span></label>'});
@@ -178,7 +209,7 @@ var NOTES=[
  ['평점 하한 20 고정','jeongjin 결정: 평점 하한 20 고정(목표부여(편차) 방식). 근거 — 개별 지표 파일(01~08, 10~12)의 평점 셀 산식이 MAX(20,MIN(100,20+80×(실적−최저목표)÷(최고목표−최저목표))) 이고, 10·11·12번 파일에 「평가산식: 20+{(실적-최저목표)/(최고목표-최저목표)}*80」이 적혀 있습니다. 통합관리 ② 시트만 하한 0으로 계산되어 있어(11개 지표 모두 최저목표 이상이라 결과 동일) 차이가 있습니다. 「주요사업 평가방식」 편람 PDF 원문은 폴더에 없어 확인 못 함.'],
  ['버전 차이','통합관리(260710)와 최신 개별 파일(0804~0929)은 2026 값·과거 실적(SR 통합 등)이 다릅니다. 붙임2(260811)의 「실사 보정」 득점은 근거 실적값이 파일에 없어 참고 득점으로만 표시합니다.'],
  ['시트명 표기','「07_대국민 교통비 절감(260710)」의 시트명이 「철도이용 접근성 제고_…」로 되어 있고 SR 연말 시트 단위가 「회」로 표기됨(내용은 교통비 %).'],
- ['이번 범위에서 뺀 지표','jeongjin 결정: 글로벌 정시율 2개·안전한 철도(8점)·지속성장(2점)은 이번 범위에서 제외(화면·데이터·합계 모두). 총괄 합계는 편리한 철도 8개 + 종합물류 3개 = 가중치 11점 기준입니다. (철도교통카드사업 성장률 2026 템플릿도 폴더에 없음)'],
+ ['범위와 평점 직접 입력 지표','글로벌 정시율 순위(2.1)·한국철도 정시율(0.9)·철도교통카드사업 성장률(0.2)은 2026년 템플릿이 폴더에 없어 평점 직접 입력 방식으로 추가함(2026. 11. 27.). 통합관리(260710) ① 시트도 글로벌 정시율 관리를 평점 수동 입력으로 다룸. 안전한 철도와 그 밖의 지속성장 철도 지표는 범위에서 제외. 총괄 합계는 14개 지표, 가중치 14.2점 기준(입력된 지표만 합산).'],
  ['열어 보지 못했거나 해석하지 않은 부분','「00_제출용 원본묶음(260616).zip」(7개 구버전 파일, 시트 목록만 확인), 숨김 시트(「…_5월말」 일부), 03번의 연도별 원시 데이터 시트(수천~백만 행), 06번의 열차번호대장·정차역별 운행횟수 원시 시트, 전망 근거_v1의 근거 시트(화물 효율성·종합물류 확대 노력), 실적 관리용의 지역본부별 매출표는 앱 산출에 반영하지 않음.']];
 function renderData(){var n=ST.log.length,h='';
  h+='<div class="card"><b>저장소</b><div class="kv"><span>현재 저장 위치</span><b>이 기기 브라우저(localStorage)</b></div><div class="kv"><span>마지막 저장</span><b>'+fmtT(ST.updatedAt)+'</b></div><div class="kv"><span>수정 이력</span><b>'+n+'건(최근 '+LOGMAX+'건 보관)</b></div>'
@@ -190,11 +221,12 @@ function renderData(){var n=ST.log.length,h='';
  +'<tr><td>inputs</td><td>indicator_id, scenario_id, field(hist/y26/weight/sigma), period, value, updated_at, updated_by</td></tr><tr><td>computed</td><td>id, 기준치, σ, 최고목표, 최저목표, 평점, 득점(읽기 전용)</td></tr><tr><td>changelog</td><td>시각, indicator_id, field, 이전값, 새값</td></tr></table>'
  +'<div class="hint" style="margin-top:6px">연동 방식: 앱은 지금처럼 로컬에 즉시 저장하고, 시트와는 [가져오기]/[저장] 버튼으로 동기화(Apps Script 웹앱 또는 OAuth). 시트가 없어도 이 앱은 단독으로 동작. 자세한 계획은 README 참고. 「시트용 CSV」는 inputs 탭 형식 그대로입니다.</div></details>';
  h+='<div class="card"><b>데이터 확인 사항</b><div class="hint">원본 파일을 열어 보며 발견한 불일치·미확인 항목</div>';NOTES.forEach(function(x){h+='<details><summary>'+esc(x[0])+'</summary><div style="font-size:12.5px;color:var(--ink)">'+esc(x[1])+'</div></details>'});h+='</div>';
- h+='<div class="card"><b>원본 자료</b><div class="hint" style="margin-top:4px">01_템플릿모음_2026 (시드 생성: '+esc(SEED.generated)+')<br>편리한 철도 8개 지표 · 종합물류 철도 3개 지표 · 통합관리(만점분석)·실제 전망 수준(붙임2) 참고 파일</div></div>';
+ h+='<div class="card"><b>원본 자료</b><div class="hint" style="margin-top:4px">01_템플릿모음_2026 (시드 생성: '+esc(SEED.generated)+')<br>편리한 철도 10개 지표(정시율 2개는 평점 직접 입력) · 종합물류 철도 3개 지표 · 지속성장 철도 1개(철도교통카드사업 성장률, 평점 직접 입력) · 통합관리(만점분석)·실제 전망 수준(붙임2) 참고 파일</div></div>';
  $('#view').innerHTML=h}
 function csv(){var rows=[['indicator_id','indicator_name','scenario_id','field','period','value','updated_at']],t=ST.updatedAt||'';
  SEED.indicators.forEach(function(i){var s=ST.ind[i.id],sc=scenOf(i,s.scen);rows.push([i.id,i.name,s.scen,'weight','',s.weight,t]);rows.push([i.id,i.name,s.scen,'sigma_mode','',s.sigma,t]);rows.push([i.id,i.name,s.scen,'y26','2026',s.y26,t]);rows.push([i.id,i.name,s.scen,'y27','2027',s.y27==null?'':s.y27,t]);rows.push([i.id,i.name,s.scen,'sigma27_mode','2027',s.sigma27,t]);rows.push([i.id,i.name,s.scen,'y27_provisional','2027',s.y27Auto?'TRUE':'FALSE',t]);
   for(var k=0;k<6;k++)rows.push([i.id,i.name,s.scen,'hist',sc.labels[k]==null?'':String(sc.labels[k]).replace(/^'(\d\d)$/,'20$1'),s.hist[k]==null?'':s.hist[k],t])});
+ MAN.forEach(function(m){var x=ST.man[m.id];rows.push([m.id,m.name,'manual','weight','',m.w,t]);rows.push([m.id,m.name,'manual','score','2026',x.p26==null?'':x.p26,t]);rows.push([m.id,m.name,'manual','score','2027',x.p27==null?'':x.p27,t])});
  return '\ufeff'+rows.map(function(r){return r.map(function(c){c=String(c);return /[",\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c}).join(',')}).join('\n')}
 function dl(name,text,type){var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},500)}
 
@@ -205,7 +237,7 @@ document.addEventListener('click',function(e){var t=e.target.closest('button,[da
  if(t.dataset&&t.dataset.tab){tab=t.dataset.tab;render();$('#view').scrollTop=0;return}
  if(t.dataset.open){openDrill(t.dataset.open);return}
  if(t.hasAttribute('data-close')){closeDrill();return}
- if(t.dataset.preset){if(presetState()==='mix'&&!confirm('직접 수정한 값이 모두 시나리오 값으로 바뀝니다. 계속할까요?'))return;var st=freshState(t.dataset.preset);st.log=ST.log;ST=st;logc('*','preset',null,t.dataset.preset);save();render();toast(t.dataset.preset==='mg'?'통합관리(260710) 값 적용':'최신 파일 전망 적용');return}
+ if(t.dataset.preset){if(presetState()==='mix'&&!confirm('직접 수정한 값이 모두 시나리오 값으로 바뀝니다. 계속할까요?'))return;var st=freshState(t.dataset.preset);st.log=ST.log;st.man=ST.man;ST=st;logc('*','preset',null,t.dataset.preset);save();render();toast(t.dataset.preset==='mg'?'통합관리(260710) 값 적용':'최신 파일 전망 적용');return}
  if(t.hasAttribute('data-prov27')&&drillId){var ii=IND[drillId],ss=ST.ind[drillId];logc(ii.id,'y27_auto',ss.y27,'auto');ss.y27Auto=true;save();refreshDrill();toast('2027 임시 설정값 적용');return}
  if(t.hasAttribute('data-reset')){var i=IND[drillId];if(!confirm('입력한 값을 이 시나리오의 원본 값으로 되돌릴까요?'))return;ST.ind[i.id]=fromScen(i,ST.ind[i.id].scen);logc(i.id,'reset',null,ST.ind[i.id].scen);save();openDrill(i.id);toast('되돌렸습니다');return}
  if(t.hasAttribute('data-export')){dl('kpi2026_backup_'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(ST,null,1),'application/json');toast('JSON 내보냄');return}
@@ -218,8 +250,11 @@ document.addEventListener('change',function(e){var t=e.target;
  if(t.dataset.sc&&drillId){var i=IND[drillId],s=ST.ind[i.id];if(s.edited&&!confirm('직접 수정한 값이 시나리오 값으로 바뀝니다. 계속할까요?')){refreshDrill();return}var w=s.weight;ST.ind[i.id]=fromScen(i,t.dataset.sc);logc(i.id,'scenario',s.scen,t.dataset.sc);save();openDrill(i.id);return}
  if(t.hasAttribute('data-sigma')&&drillId){setField(IND[drillId],'sigma',null,t.value);refreshDrill();return}
  if(t.hasAttribute('data-sigma27')&&drillId){setField(IND[drillId],'sigma27',null,t.value);refreshDrill();return}
- if(t.id==='file'&&t.files[0]){var fr=new FileReader();fr.onload=function(){try{var s=JSON.parse(fr.result);if(!s||s.v!==1||!s.ind)throw 0;s.year=s.year===2027?2027:2026;SEED.indicators.forEach(function(i){var x=s.ind[i.id];if(!x){s.ind[i.id]=fromScen(i,PRESET_LATEST[i.id]);return}if(x.y27===undefined)x.y27=(i.y27==null?null:i.y27);if(!x.sigma27)x.sigma27='5yr';if(x.y27Auto===undefined)initY27(i,x)});ST=s;save();render();toast('가져오기 완료')}catch(x){toast('가져오기 실패: 형식 오류')}};fr.readAsText(t.files[0]);t.value=''}});
+ if(t.id==='file'&&t.files[0]){var fr=new FileReader();fr.onload=function(){try{var s=JSON.parse(fr.result);if(!s||s.v!==1||!s.ind)throw 0;s.year=s.year===2027?2027:2026;SEED.indicators.forEach(function(i){var x=s.ind[i.id];if(!x){s.ind[i.id]=fromScen(i,PRESET_LATEST[i.id]);return}if(x.y27===undefined)x.y27=(i.y27==null?null:i.y27);if(!x.sigma27)x.sigma27='5yr';if(x.y27Auto===undefined)initY27(i,x)});manState(s);ST=s;save();render();toast('가져오기 완료')}catch(x){toast('가져오기 실패: 형식 오류')}};fr.readAsText(t.files[0]);t.value=''}});
 document.addEventListener('input',function(e){var t=e.target,i;
+ if(t.dataset.mq||t.dataset.mp){var mid=t.dataset.mq||drillId,m=MIND[mid];if(!m)return;var yr=(t.dataset.yr||t.dataset.mp)==='2027'?2027:2026,r=parseP(t.value);if(r==null){t.classList.add('bad');return}t.classList.remove('bad');
+  var x=ST.man[m.id],k=yr===2027?'p27':'p26',nv=r.empty?null:r.v;if(x[k]!==nv){logc(m.id,k,x[k],nv);x[k]=nv;save()}
+  if(t.dataset.mq){var c=calcMan(m,yr),el=$('#ms-'+m.id+'-'+yr);if(el)el.textContent=c.ok?nf(c.ds,3):'-'}else refreshManDrill();return}
  if(t.dataset.q){i=IND[t.dataset.q];var yr=t.dataset.yr==='2027'?2027:2026,raw=t.value.trim(),v=raw===''?null:parseIn(i,t.value);if(raw!==''&&v==null)return;if(v==null&&yr===2026)return;setField(i,yr===2027?'y27':'y26',null,v);if(yr===2027){var bd=t.parentNode.querySelector('.pvb');if(bd)bd.remove();t.classList.remove('prov')}if(yr===2026)t.classList.add('edited');
   [2026,2027].forEach(function(y){var c=calcY(i,y),el=$('#qs-'+i.id+'-'+y);if(el)el.textContent=c.ok?nf(c.ds,3):'-'});var s7=ST.ind[i.id],in7=$('[data-q='+i.id+'][data-yr="2027"]');if(in7){if(s7.y27Auto&&document.activeElement!==in7)in7.value=inVal(i,s7.y27);in7.classList.toggle('prov',!!s7.y27Auto);var lb=in7.parentNode.firstChild;if(lb&&lb.nodeType===3){}}return}
  if(!drillId)return;
